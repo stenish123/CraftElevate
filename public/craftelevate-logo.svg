@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-label="CraftElevate logo">
+  <defs>
+    <linearGradient id="ce-bg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E3A5F"/>
+      <stop offset="100%" stop-color="#152B47"/>
+    </linearGradient>
+    <linearGradient id="ce-accent" x1="16" y1="46" x2="48" y2="14" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#D97706"/>
+      <stop offset="100%" stop-color="#F59E0B"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#ce-bg)"/>
+  <!-- Subtle artisan arch frame -->
+  <path d="M16 47V30C16 21.163 23.163 14 32 14C40.837 14 48 21.163 48 30V47" stroke="#FFFFFF" stroke-opacity="0.24" stroke-width="2.5" stroke-linecap="round"/>
+  <!-- Woven base plinth -->
+  <path d="M18 47H46" stroke="#FFFFFF" stroke-opacity="0.85" stroke-width="3" stroke-linecap="round"/>
+  <!-- Ascending Elevate chevron / handloom shuttle -->
+  <path d="M21 37L32 23L43 37" stroke="url(#ce-accent)" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Inner vertical thread rise -->
+  <path d="M32 24V42" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/>
+  <!-- Spark crown dot -->
+  <circle cx="32" cy="18" r="2.6" fill="#F59E0B"/>
+</svg>

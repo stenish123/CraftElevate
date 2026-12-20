@@ -1,0 +1,436 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny all paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Reusable Primitives
+    // -------------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptStr(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isSafeImageUrl(val) {
+      return val is string && val.size() <= 500 && (val == '' || val.matches('^(https://|/).*'));
+    }
+
+    function isNonNegNum(val, maxVal) {
+      return (val is int || val is float) && val >= 0 && val <= maxVal;
+    }
+
+    function isNonNegInt(val, maxVal) {
+      return val is int && val >= 0 && val <= maxVal;
+    }
+
+    function isValidTags(tags) {
+      return tags is list
+        && tags.size() <= 10
+        && (tags.size() == 0 || isStr(tags[0], 1, 50));
+    }
+
+    function isValidChannels(channels) {
+      return channels is list
+        && channels.size() <= 7
+        && channels.hasOnly(['storefront', 'ondc', 'gem', 'amazon', 'flipkart', 'meesho', 'whatsapp']);
+    }
+
+    function isValidLessonList(lessons) {
+      return lessons is list
+        && lessons.size() <= 20
+        && (lessons.size() == 0 || isStr(lessons[0], 1, 64));
+    }
+
+    // -------------------------------------------------------------------------
+    // Validation Blueprints (never reference resource/existing/diff here)
+    // -------------------------------------------------------------------------
+    function isValidUserProfile(data) {
+      return isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && isStr(data.displayName, 1, 120)
+        && isStr(data.preferredLanguage, 1, 60)
+        && isOptStr(data, 'shopName', 140)
+        && isOptStr(data, 'originState', 80)
+        && isOptStr(data, 'originDistrict', 80)
+        && isOptStr(data, 'craftSpecialty', 100)
+        && isOptStr(data, 'whatsappNumber', 24)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProduct(data) {
+      return isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isStr(data.sku, 1, 64)
+        && data.sku.matches('^[a-zA-Z0-9_\\-]+$')
+        && isStr(data.titleEn, 1, 160)
+        && isOptStr(data, 'titleHi', 200)
+        && isStr(data.descriptionEn, 1, 3000)
+        && isOptStr(data, 'descriptionHi', 3500)
+        && isOptStr(data, 'craftStory', 1500)
+        && isStr(data.category, 1, 80)
+        && isOptStr(data, 'material', 200)
+        && isOptStr(data, 'dimensions', 120)
+        && isOptStr(data, 'careInstructions', 400)
+        && isOptStr(data, 'hsnCode', 16)
+        && isValidTags(data.tags)
+        && isSafeImageUrl(data.imageUrl)
+        && isNonNegNum(data.rawMaterialCost, 10000000)
+        && isNonNegNum(data.laborCost, 10000000)
+        && isNonNegNum(data.packagingCost, 10000000)
+        && isNonNegNum(data.retailPrice, 10000000)
+        && isNonNegNum(data.wholesalePrice, 10000000)
+        && isNonNegInt(data.moq, 1000000)
+        && isNonNegInt(data.stockQty, 10000000)
+        && isOptStr(data, 'artisanName', 120)
+        && isOptStr(data, 'shopName', 140)
+        && isOptStr(data, 'originState', 80)
+        && isOptStr(data, 'originDistrict', 80)
+        && isValidChannels(data.publishedChannels)
+        && data.isPublishedToStorefront is bool
+        && data.status in ['draft', 'active', 'archived']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStorefrontListing(data) {
+      return isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.productId)
+        && isStr(data.titleEn, 1, 160)
+        && isOptStr(data, 'titleHi', 200)
+        && isStr(data.descriptionEn, 1, 3000)
+        && isOptStr(data, 'descriptionHi', 3500)
+        && isStr(data.category, 1, 80)
+        && isOptStr(data, 'material', 200)
+        && isOptStr(data, 'hsnCode', 16)
+        && isValidTags(data.tags)
+        && isSafeImageUrl(data.imageUrl)
+        && isNonNegNum(data.retailPrice, 10000000)
+        && isNonNegNum(data.wholesalePrice, 10000000)
+        && isNonNegInt(data.moq, 1000000)
+        && isNonNegInt(data.stockQty, 10000000)
+        && isOptStr(data, 'artisanName', 120)
+        && isOptStr(data, 'shopName', 140)
+        && isOptStr(data, 'originState', 80)
+        && isOptStr(data, 'originDistrict', 80)
+        && data.status in ['published', 'paused']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBanner(data) {
+      return isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isOptStr(data, 'productId', 128)
+        && isStr(data.title, 1, 120)
+        && isStr(data.headline, 1, 120)
+        && isOptStr(data, 'subheadline', 200)
+        && isOptStr(data, 'offerText', 80)
+        && isOptStr(data, 'ctaText', 60)
+        && data.aspectRatio in ['16:9', '1:1', '9:16', '4:3']
+        && isStr(data.language, 1, 60)
+        && isStr(data.layout, 1, 40)
+        && isStr(data.motif, 1, 40)
+        && isStr(data.bgColor, 1, 20)
+        && isStr(data.accentColor, 1, 20)
+        && isStr(data.textColor, 1, 20)
+        && (!('imageUrl' in data) || isSafeImageUrl(data.imageUrl))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMarketingProgress(data) {
+      return isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidLessonList(data.completedLessons)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInquiry(data) {
+      return isValidId(data.listingId)
+        && isValidId(data.sellerId)
+        && isValidId(data.buyerUid)
+        && isStr(data.buyerName, 1, 120)
+        && isOptStr(data, 'buyerCompany', 140)
+        && isStr(data.buyerContact, 3, 120)
+        && data.quantity is int && data.quantity >= 1 && data.quantity <= 1000000
+        && isStr(data.message, 1, 1000)
+        && data.status in ['new', 'replied', 'closed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: users/{userId} (Private PII - Owner Only)
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if isSignedIn() && resource.data.uid == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && incoming().keys().hasAll(['uid', 'displayName', 'preferredLanguage', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['uid', 'displayName', 'shopName', 'originState', 'originDistrict', 'craftSpecialty', 'preferredLanguage', 'whatsappNumber', 'createdAt', 'updatedAt'])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && request.auth.uid == userId
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'shopName', 'originState', 'originDistrict',
+          'craftSpecialty', 'preferredLanguage', 'whatsappNumber', 'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: products/{productId} (Owner Only)
+    // -------------------------------------------------------------------------
+    match /products/{productId} {
+      allow get: if isSignedIn() && isValidId(productId) && (resource == null || existing().ownerId == request.auth.uid);
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(productId)
+        && isValidProduct(incoming())
+        && incoming().keys().hasAll([
+          'ownerId', 'sku', 'titleEn', 'descriptionEn', 'category', 'imageUrl',
+          'rawMaterialCost', 'laborCost', 'packagingCost', 'retailPrice',
+          'wholesalePrice', 'moq', 'stockQty', 'tags', 'publishedChannels',
+          'isPublishedToStorefront', 'status', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'ownerId', 'sku', 'titleEn', 'titleHi', 'descriptionEn', 'descriptionHi',
+          'craftStory', 'category', 'material', 'dimensions', 'careInstructions',
+          'hsnCode', 'tags', 'imageUrl', 'rawMaterialCost', 'laborCost',
+          'packagingCost', 'retailPrice', 'wholesalePrice', 'moq', 'stockQty',
+          'artisanName', 'shopName', 'originState', 'originDistrict',
+          'publishedChannels', 'isPublishedToStorefront', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(productId)
+        && isValidProduct(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'sku', 'titleEn', 'titleHi', 'descriptionEn', 'descriptionHi',
+            'craftStory', 'category', 'material', 'dimensions', 'careInstructions',
+            'hsnCode', 'tags', 'imageUrl', 'rawMaterialCost', 'laborCost',
+            'packagingCost', 'retailPrice', 'wholesalePrice', 'moq', 'stockQty',
+            'artisanName', 'shopName', 'originState', 'originDistrict',
+            'status', 'updatedAt'
+          ])
+          ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'publishedChannels', 'isPublishedToStorefront', 'status', 'updatedAt'
+          ])
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(productId) && existing().ownerId == request.auth.uid;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: storefrontListings/{listingId} (Public Published, No PII)
+    // -------------------------------------------------------------------------
+    match /storefrontListings/{listingId} {
+      allow get: if isValidId(listingId) && (
+        (resource != null && existing().status == 'published')
+        || (isSignedIn() && (resource == null || existing().ownerId == request.auth.uid))
+      );
+      allow list: if resource.data.status == 'published';
+
+      allow create: if isVerifiedUser()
+        && isValidId(listingId)
+        && isValidStorefrontListing(incoming())
+        && incoming().keys().hasAll([
+          'ownerId', 'productId', 'titleEn', 'descriptionEn', 'category',
+          'imageUrl', 'retailPrice', 'wholesalePrice', 'moq', 'stockQty',
+          'tags', 'status', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'ownerId', 'productId', 'titleEn', 'titleHi', 'descriptionEn',
+          'descriptionHi', 'category', 'material', 'hsnCode', 'tags',
+          'imageUrl', 'retailPrice', 'wholesalePrice', 'moq', 'stockQty',
+          'artisanName', 'shopName', 'originState', 'originDistrict',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/products/$(incoming().productId))
+        && get(/databases/$(database)/documents/products/$(incoming().productId)).data.ownerId == request.auth.uid;
+
+      allow update: if isVerifiedUser()
+        && isValidId(listingId)
+        && isValidStorefrontListing(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().productId == existing().productId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'titleEn', 'titleHi', 'descriptionEn', 'descriptionHi', 'category',
+            'material', 'hsnCode', 'tags', 'imageUrl', 'retailPrice',
+            'wholesalePrice', 'moq', 'stockQty', 'artisanName', 'shopName',
+            'originState', 'originDistrict', 'status', 'updatedAt'
+          ])
+          ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(listingId) && existing().ownerId == request.auth.uid;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: banners/{bannerId} (Owner Only)
+    // -------------------------------------------------------------------------
+    match /banners/{bannerId} {
+      allow get: if isSignedIn() && isValidId(bannerId) && (resource == null || existing().ownerId == request.auth.uid);
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(bannerId)
+        && isValidBanner(incoming())
+        && incoming().keys().hasAll([
+          'ownerId', 'title', 'headline', 'aspectRatio', 'language', 'layout',
+          'motif', 'bgColor', 'accentColor', 'textColor', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'ownerId', 'productId', 'title', 'headline', 'subheadline', 'offerText',
+          'ctaText', 'aspectRatio', 'language', 'layout', 'motif', 'bgColor',
+          'accentColor', 'textColor', 'imageUrl', 'createdAt', 'updatedAt'
+        ])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(bannerId)
+        && isValidBanner(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'headline', 'subheadline', 'offerText', 'ctaText',
+          'aspectRatio', 'language', 'layout', 'motif', 'bgColor',
+          'accentColor', 'textColor', 'imageUrl', 'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser() && isValidId(bannerId) && existing().ownerId == request.auth.uid;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: marketingProgress/{userId} (Owner Only)
+    // -------------------------------------------------------------------------
+    match /marketingProgress/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidMarketingProgress(incoming())
+        && incoming().keys().hasAll(['ownerId', 'completedLessons', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'completedLessons', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidMarketingProgress(incoming())
+        && request.auth.uid == userId
+        && incoming().ownerId == existing().ownerId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['completedLessons', 'updatedAt']);
+
+      allow delete: if isVerifiedUser() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: inquiries/{inquiryId} (Buyer + Seller Only, Terminal Lock)
+    // -------------------------------------------------------------------------
+    match /inquiries/{inquiryId} {
+      allow get: if isSignedIn() && isValidId(inquiryId) && (
+        existing().buyerUid == request.auth.uid || existing().sellerId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        resource.data.buyerUid == request.auth.uid || resource.data.sellerId == request.auth.uid
+      );
+
+      allow create: if isVerifiedUser()
+        && isValidId(inquiryId)
+        && isValidInquiry(incoming())
+        && incoming().buyerUid == request.auth.uid
+        && incoming().status == 'new'
+        && incoming().keys().hasAll([
+          'listingId', 'sellerId', 'buyerUid', 'buyerName', 'buyerContact',
+          'quantity', 'message', 'status', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'listingId', 'sellerId', 'buyerUid', 'buyerName', 'buyerCompany',
+          'buyerContact', 'quantity', 'message', 'status', 'createdAt', 'updatedAt'
+        ])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/storefrontListings/$(incoming().listingId))
+        && get(/databases/$(database)/documents/storefrontListings/$(incoming().listingId)).data.ownerId == incoming().sellerId
+        && get(/databases/$(database)/documents/storefrontListings/$(incoming().listingId)).data.status == 'published';
+
+      allow update: if isVerifiedUser()
+        && isValidId(inquiryId)
+        && isValidInquiry(incoming())
+        && existing().status != 'closed'
+        && existing().sellerId == request.auth.uid
+        && incoming().listingId == existing().listingId
+        && incoming().sellerId == existing().sellerId
+        && incoming().buyerUid == existing().buyerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if false;
+    }
+  }
+}

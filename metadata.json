@@ -1,0 +1,6 @@
+{
+  "name": "KalaSetu",
+  "description": "AI-driven market linkage, voice-first multilingual smart cataloging, dynamic pricing, and B2B storefront platform for artisans and micro-entrepreneurs.",
+  "requestFramePermissions": ["microphone", "camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
